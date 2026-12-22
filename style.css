@@ -2,3 +2,5 @@
 .header-credit{border:1px solid var(--line);border-radius:12px;padding:9px 14px;text-align:center;display:flex;flex-direction:column;gap:4px;flex-shrink:0}.header-credit span{border:0;padding:0;border-radius:0}.header-credit strong{font-size:12px;font-weight:600;color:var(--text)}
 @media(max-width:550px){header{flex-wrap:wrap}.header-credit{align-self:flex-start}}
 
+
+.notify{display:flex;align-items:center;gap:8px}.notify input{width:auto;margin:0}#downloadReady:not([hidden]){display:block;color:var(--neon);border:1px solid var(--neon);padding:10px;border-radius:7px;text-align:center;margin-top:8px}#eta:empty{display:none}
