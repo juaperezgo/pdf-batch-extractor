@@ -1,1 +1,12 @@
-{"name":"pdf-batch-extractor","version":"0.4.1","private":true,"type":"module","scripts":{"setup":"node setup.mjs"},"dependencies":{"pdfjs-dist":"4.10.38"}}
+{
+  "name": "pdf-batch-extractor",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "4.10.38"
+  }
+}
