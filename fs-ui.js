@@ -1,7 +1,7 @@
 import {getFsSession} from './app.js?v=0.8.0';
 import {findGreenFS} from './fs-core.js';
-import {initFields,getFields,valuesFor,importRegions,setSources,setDisabled} from './fs-fields.js';
-import {FIELD_LABELS,setFields,syncLayout,defaultLayout,moveField,buildPivot,pivotWorkbook,hasValue} from './fs-pivot.js';
+import {initFields,getFields,valuesFor,importRegions,setSources,setDisabled} from './fs-fields.js?v=0.8.1';
+import {FIELD_LABELS,setFields,syncLayout,defaultLayout,moveField,buildPivot,pivotWorkbook,hasValue} from './fs-pivot.js?v=0.8.1';
 import {buildXlsx} from './fs-xlsx.js';
 import * as pdfjs from './vendor/pdf.mjs';
 const $=id=>document.getElementById(id);
