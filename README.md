@@ -96,3 +96,8 @@ Se elimina el subtítulo superior y se añade el crédito de autor. El motor de 
 - Reconocimiento original sin cambios: PDF vectoriales, no OCR de imágenes rasterizadas. Los valores sin detección deben completarse manualmente.
 - Actualización: conserva vendor/, JSZip, text-regions.js y export.worker.js; reemplaza index.html, style.css, fs-ui.js, fs-xlsx.js, añade fs-pivot.js. app.js y interface.js se incluyen sin cambios funcionales. No se incluyen documentos de prueba. 
 - Pruebas: lógica de agrupación de dos y tres niveles, inversión de jerarquía, omisión de campos, total, faltantes y mínimos; apertura del Excel con lector OOXML y comprobación de encabezados combinados, fórmulas, valores y estilos. No se ha comprobado la interfaz en un navegador real en este entorno.
+
+## v0.8.0 — campos configurables en el compilador de FS
+- Las etiquetas fijas se reemplazan por campos definidos por el usuario (nombre y recuadro), hasta 12. Se pueden copiar las regiones de texto del extractor. PDF y Página están siempre disponibles para agrupar.
+- Cambiar campos vuelve a leer el texto guardado sin repetir la detección de FS; las correcciones manuales se conservan.
+- Publicación: actualiza index.html, style.css, app.js, fs-ui.js, fs-pivot.js y añade fs-fields.js. Pendiente de prueba en navegador.

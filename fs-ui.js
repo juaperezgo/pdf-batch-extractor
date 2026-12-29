@@ -1,20 +1,20 @@
-import {getFsSession} from './app.js?v=0.7.0';
-import {findGreenFS,identifyScenario} from './fs-core.js';
-import {FIELD_LABELS,FIELD_KEYS,defaultLayout,moveField,buildPivot,pivotWorkbook,hasValue} from './fs-pivot.js';
+import {getFsSession} from './app.js?v=0.8.0';
+import {findGreenFS} from './fs-core.js';
+import {initFields,getFields,valuesFor,importRegions,setSources,setDisabled} from './fs-fields.js';
+import {FIELD_LABELS,setFields,syncLayout,defaultLayout,moveField,buildPivot,pivotWorkbook,hasValue} from './fs-pivot.js';
 import {buildXlsx} from './fs-xlsx.js';
 import * as pdfjs from './vendor/pdf.mjs';
 const $=id=>document.getElementById(id);
 const assets=new URL('./vendor/',location.href).href;
 pdfjs.GlobalWorkerOptions.workerSrc=assets+'pdf.worker.mjs';
-let files=[],rows=[],layout=defaultLayout(),crop=null,running=false,stop=false,selected=null,opened=false,evidenceToken=0,model=buildPivot([],layout);
-const inputFields=[['profile','Perfil / tramo'],['zone','Zona'],['year','Año'],['condition','Condición'],['scenario','Escenario']];
+let files=[],rows=[],layout={rows:[],columns:[],unused:[]},touched=false,crop=null,running=false,stop=false,selected=null,opened=false,evidenceToken=0,model;
 const txt=(tag,s)=>{const el=document.createElement(tag);el.textContent=s;return el};
 const msg=s=>$('fsStatus').textContent=s;
 const valid=hasValue;
 const urlList=new Set();
 function revokeAll(){for(const u of urlList)URL.revokeObjectURL(u);urlList.clear();}
-function setFiles(f,c=null){if(running)return;files=[...f];crop=c;$('fsUseCrop').disabled=!crop;$('fsUseCrop').checked=false;$('fsFileInfo').textContent=files.length?files.length+' PDF seleccionados: '+files.map(x=>x.name).join(', '):'Sin documentos seleccionados.';$('fsRun').disabled=!files.length;msg(rows.length?'Documentos seleccionados. Al iniciar una nueva corrida se reemplazará la tabla.':'Preparado.');}
-function reuse(){const s=getFsSession();if(s.busy){msg('Espera a que finalice el trabajo del extractor.');return}if(!s.files.length){msg('No hay PDF cargados en el extractor. Selecciónalos aquí.');return}setFiles(s.files,s.crop);$('fsFiles').value='';}
+function setFiles(f,c=null){if(running)return;files=[...f];crop=c;setSources(files);$('fsUseCrop').disabled=!crop;$('fsUseCrop').checked=false;$('fsFileInfo').textContent=files.length?files.length+' PDF seleccionados: '+files.map(x=>x.name).join(', '):'Sin documentos seleccionados.';$('fsRun').disabled=!files.length;msg(rows.length?'Documentos seleccionados. Al iniciar una nueva corrida se reemplazará la tabla.':'Preparado.');}
+function reuse(){const s=getFsSession();if(s.busy){msg('Espera a que finalice el trabajo del extractor.');return}if(!s.files.length){msg('No hay PDF cargados en el extractor. Selecciónalos aquí.');return}setFiles(s.files,s.crop);importRegions(s.texts,true);$('fsFiles').value='';}
 document.addEventListener('fs:open',()=>{if(!opened||(!files.length&&!rows.length)){opened=true;const s=getFsSession();if(!s.busy&&s.files.length)reuse();}});
 $('fsReuse').onclick=reuse;
 $('fsFiles').onchange=()=>setFiles($('fsFiles').files);
@@ -24,6 +24,7 @@ function lock(v){
  $('fsUseCrop').disabled=v||!crop;$('fsCancel').disabled=!v;
  if(!v)$('fsRun').disabled=!files.length;
  $('fsExport').disabled=v||!rows.length;
+ setDisabled(v);
 }
 function makeImage(canvas,rect=null,maxWidth=1200,maxHeight=1000){
  const x=rect?Math.max(0,Math.floor(rect.x)):0,y=rect?Math.max(0,Math.floor(rect.y)):0,w=rect?Math.min(canvas.width-x,Math.ceil(rect.w)):canvas.width,h=rect?Math.min(canvas.height-y,Math.ceil(rect.h)):canvas.height;
@@ -74,7 +75,7 @@ function addRow(r){
  const source=document.createElement('td'),b=txt('button',r.file+' · pág. '+(r.page??'—'));b.className='fs-source';b.type='button';b.disabled=!r.page;b.onclick=()=>showEvidence(r);source.append(b);tr.append(source);
  const info=txt('span',statusFor(r));info.className=valid(r)?'fs-status-ok':'fs-status-alert';
  const update=()=>{info.textContent=statusFor(r);info.className=valid(r)?'fs-status-ok':'fs-status-alert';refresh();};
- for(const [key,label] of inputFields){const td=document.createElement('td'),i=document.createElement('input');i.value=r[key]||'';i.setAttribute('aria-label',label+' página '+r.page);if(key==='year')i.className='fs-year';i.onchange=()=>{r[key]=i.value.trim();update();};td.append(i);tr.append(td);}
+ for(const {id:key,name:label} of getFields()){const td=document.createElement('td'),i=document.createElement('input');i.value=r[key]||'';i.dataset.key=key;i.setAttribute('aria-label',label+' página '+r.page);i.onchange=()=>{r[key]=i.value.trim();r.edited[key]=true;update();};td.append(i);tr.append(td);}
  const valueTd=document.createElement('td'),v=document.createElement('input');v.type='text';v.inputMode='decimal';v.className='fs-value';v.value=valid(r)?String(r.value):'';v.placeholder='—';v.setAttribute('aria-label','FS página '+r.page);
  v.onchange=()=>{const s=v.value.trim();const n=/^\d+(?:[.,]\d{1,4})?$/.test(s)?Number(s.replace(',','.')):NaN;r.value=Number.isFinite(n)&&n>=0?n:null;r.manual=true;v.setAttribute('aria-invalid',String(s!==''&&r.value===null));update();};
  valueTd.append(v);tr.append(valueTd);const td=document.createElement('td');td.append(info);tr.append(td);$('fsRows').append(tr);
@@ -82,7 +83,7 @@ function addRow(r){
 const zoneIds={rows:'fsFieldsRows',columns:'fsFieldsColumns',unused:'fsFieldsUnused'};
 const zoneNames={rows:'Filas',columns:'Columnas',unused:'Sin agrupar'};
 let dragging=null;
-function transfer(field,zone,before=null){layout=moveField(layout,field,zone,before);renderFields();refresh();}
+function transfer(field,zone,before=null){touched=true;layout=moveField(layout,field,zone,before);renderFields();refresh();}
 function renderFields(){
  for(const [zone,id] of Object.entries(zoneIds)){
   const list=$(id);list.replaceChildren();
@@ -115,7 +116,17 @@ for(const zoneEl of document.querySelectorAll('.fs-field-zone')){
  zoneEl.ondragleave=e=>{if(!e.relatedTarget||!(e.relatedTarget instanceof Node)||!zoneEl.contains(e.relatedTarget))clearDrag();};
  zoneEl.ondrop=e=>{e.preventDefault();if(!dragging)return;const field=dragging,before=targetBefore(zone,e);dragging=null;clearDrag();transfer(field,zone,before);};
 }
-$('fsResetLayout').onclick=()=>{layout=defaultLayout();renderFields();refresh();};
+$('fsResetLayout').onclick=()=>{touched=false;layout=defaultLayout();renderFields();refresh();};
+function rebuildDetails(){
+ const head=document.querySelector('#fsDetails thead tr');head.replaceChildren(...['Fuente',...getFields().map(f=>f.name),'FS mínimo','Estado'].map(s=>txt('th',s)));
+ $('fsRows').replaceChildren();rows.forEach(addRow);
+}
+// Al cambiar los campos se vuelve a leer el texto ya guardado, sin repetir la detección.
+function fieldsChanged(){
+ setFields(getFields());layout=touched?syncLayout(layout):defaultLayout();
+ for(const r of rows){const vals=valuesFor(r.src);for(const k in vals)if(!r.edited[k])r[k]=vals[k];}
+ rebuildDetails();renderFields();refresh();
+}
 function refresh(){
  refreshCount();model=buildPivot(rows,layout);const tbl=$('fsPivot');tbl.replaceChildren();$('fsPivotEmpty').hidden=rows.length>0;
  $('fsPivotStats').textContent=rows.length?model.rowPaths.length+' filas · '+model.columnPaths.length+' columnas de FS · '+model.stats.aggregated+' celdas agrupadas · '+model.stats.missing+' con datos sin detectar':'Sin resultados.';
@@ -144,23 +155,23 @@ $('fsCancel').onclick=()=>{stop=true;msg('Cancelando después de la página actu
 $('fsRun').onclick=async()=>{
  if(running||!files.length)return;
  if(rows.length&&!confirm('¿Iniciar una nueva corrida y reemplazar la tabla actual?'))return;
- evidenceToken++;revokeAll();rows=[];selected=null;$('fsRows').replaceChildren();$('fsFigure').hidden=true;$('fsZoom').hidden=true;$('fsOpenFigure').hidden=true;$('fsSelected').textContent='Selecciona una fila para revisar la figura.';$('fsCandidateInfo').textContent='';lock(true);refresh();stop=false;
+ evidenceToken++;revokeAll();rows=[];selected=null;rebuildDetails();$('fsFigure').hidden=true;$('fsZoom').hidden=true;$('fsOpenFigure').hidden=true;$('fsSelected').textContent='Selecciona una fila para revisar la figura.';$('fsCandidateInfo').textContent='';lock(true);refresh();stop=false;
  const region=$('fsUseCrop').checked&&crop?crop:{x:0,y:0,w:1,h:1};
  let done=0,total=0,errors=0;const queue=[];
  const prevent=e=>{e.preventDefault();e.returnValue='';};
  window.addEventListener('beforeunload',prevent);
  try{
   msg('Abriendo documentos…');
-  for(const f of files){if(stop)break;try{const doc=await pdfjs.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false,cMapUrl:assets+'cmaps/',cMapPacked:true,standardFontDataUrl:assets+'standard_fonts/'}).promise;queue.push({f,doc});total+=doc.numPages;}catch(e){errors++;const r={id:rows.length,file:f.name,fileRef:f,page:null,profile:f.name.replace(/\.pdf$/i,''),zone:'',year:'',condition:'',scenario:'',value:null,candidates:[],manual:false,error:'No se pudo abrir: '+e.message};rows.push(r);addRow(r);msg('No se pudo abrir '+f.name+': '+e.message);}}
+  for(const f of files){if(stop)break;try{const doc=await pdfjs.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false,cMapUrl:assets+'cmaps/',cMapPacked:true,standardFontDataUrl:assets+'standard_fonts/'}).promise;queue.push({f,doc});total+=doc.numPages;}catch(e){errors++;const r={id:rows.length,file:f.name,fileRef:f,page:null,edited:{},src:null,value:null,candidates:[],manual:false,error:'No se pudo abrir: '+e.message};rows.push(r);addRow(r);msg('No se pudo abrir '+f.name+': '+e.message);}}
   $('fsProgress').max=Math.max(1,total);$('fsProgress').value=0;
   outer:for(const {f,doc} of queue){
    for(let n=1;n<=doc.numPages;n++){
     if(stop)break outer;
-    const r={id:rows.length,file:f.name,fileRef:f,page:n,profile:f.name.replace(/\.pdf$/i,''),zone:'',year:'',condition:'',scenario:'',value:null,candidates:[],manual:false};
+    const r={id:rows.length,file:f.name,fileRef:f,page:n,edited:{},src:null,value:null,candidates:[],manual:false};
     let p,canvas;
     try{
      p=await doc.getPage(n);const base=p.getViewport({scale:1}),scale=Math.min(3,2800/Math.max(base.width,base.height)),v=p.getViewport({scale});canvas=document.createElement('canvas');canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);const ctx=canvas.getContext('2d',{willReadFrequently:true});await p.render({canvasContext:ctx,viewport:v}).promise;
-     const text=await p.getTextContent();Object.assign(r,identifyScenario(text.items,f.name));r.candidates=findGreenFS(text.items,v,ctx.getImageData(0,0,canvas.width,canvas.height),pdfjs.Util,region);r.value=r.candidates[0]?.value??null;
+     const text=await p.getTextContent();r.src={items:text.items,styles:text.styles,view:base};Object.assign(r,valuesFor(r.src));r.candidates=findGreenFS(text.items,v,ctx.getImageData(0,0,canvas.width,canvas.height),pdfjs.Util,region);r.value=r.candidates[0]?.value??null;
     }catch(e){errors++;r.error='Error de lectura: '+e.message;r.value=null;}
     finally{if(p)p.cleanup();if(canvas){canvas.width=0;canvas.height=0;}}
     rows.push(r);addRow(r);done++;$('fsProgress').value=done;msg(done+'/'+total+' páginas · '+rows.filter(r=>r.candidates.length).length+' detectadas · '+errors+' errores');refreshCount();await new Promise(resolve=>setTimeout(resolve,0));
@@ -173,8 +184,8 @@ $('fsExport').onclick=async()=>{
  if(running||!rows.length)return;
  $('fsExport').disabled=true;
  try{
-  const detail=[['PDF','Página','Perfil / tramo','Zona','Año','Condición','Escenario','FS mínimo','Estado'],...rows.map(r=>[r.file,String(r.page??''),r.profile,r.zone,r.year,r.condition,r.scenario,valid(r)?r.value:null,statusFor(r)+(r.error?' · '+r.error:'')])];
+  const detail=[['PDF','Página',...getFields().map(f=>f.name),'FS mínimo','Estado'],...rows.map(r=>[r.file,String(r.page??''),...getFields().map(f=>r[f.id]||''),valid(r)?r.value:null,statusFor(r)+(r.error?' · '+r.error:'')])];
   const blob=await buildXlsx(window.JSZip,detail,pivotWorkbook(buildPivot(rows,layout)));const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Compilado_FS.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);msg('Excel exportado con '+rows.length+' registros.');
  }catch(e){msg('No se pudo exportar el Excel: '+e.message);}finally{$('fsExport').disabled=!rows.length;}
 };
-renderFields();refresh();
+initFields(fieldsChanged,()=>getFsSession().texts);fieldsChanged();

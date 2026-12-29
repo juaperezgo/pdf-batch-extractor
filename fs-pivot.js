@@ -1,11 +1,24 @@
 // Field layout and pivot calculation. No UI or external dependencies.
-export const FIELD_LABELS=Object.freeze({
- profile:'Perfil / tramo',zone:'Zona',year:'Año',condition:'Condición',scenario:'Escenario'
-});
-export const FIELD_KEYS=Object.freeze(Object.keys(FIELD_LABELS));
-export const defaultLayout=()=>({rows:['profile','zone','year'],columns:['condition','scenario'],unused:[]});
+export const FIELD_LABELS={};
+export function setFields(fields){
+ for(const k of Object.keys(FIELD_LABELS))delete FIELD_LABELS[k];
+ for(const f of fields)FIELD_LABELS[f.id]=f.name;
+ FIELD_LABELS.file='PDF';FIELD_LABELS.page='Página';
+}
+export function defaultLayout(){
+ const ids=Object.keys(FIELD_LABELS).filter(k=>k!=='file'&&k!=='page');
+ if(!ids.length)return {rows:['file','page'],columns:[],unused:[]};
+ return {rows:ids.length>1?ids.slice(0,-1):ids,columns:ids.length>1?ids.slice(-1):[],unused:['file','page']};
+}
+// Conserva la disposición del usuario al añadir o quitar campos.
+export function syncLayout(layout){
+ const next=Object.fromEntries(['rows','columns','unused'].map(z=>[z,layout[z].filter(k=>k in FIELD_LABELS)]));
+ const used=new Set(Object.values(next).flat());
+ for(const k in FIELD_LABELS)if(!used.has(k))next[k==='file'||k==='page'?'unused':'rows'].push(k);
+ return next;
+}
 export function moveField(layout,field,target,before=null){
- if(!FIELD_KEYS.includes(field)||!['rows','columns','unused'].includes(target))return layout;
+ if(!(field in FIELD_LABELS)||!['rows','columns','unused'].includes(target))return layout;
  if(before===field)return layout;
  const next=Object.fromEntries(['rows','columns','unused'].map(k=>[k,layout[k].filter(v=>v!==field)]));
  const i=before===null?-1:next[target].indexOf(before);
@@ -15,13 +28,11 @@ export function moveField(layout,field,target,before=null){
 const collator=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
 const normalize=s=>String(s??'').trim();
 export const displayValue=v=>v===''?'Sin identificar':v;
-function order(field,a,b){
+function order(a,b){
  if(a===''||b==='')return a===''?(b===''?0:1):-1;
  const canon=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
- const conditionRank=s=>({diseno:0,operacion:1,cierre:2,abandono:3}[canon(s)]??4);
- const scenarioRank=s=>/normal/i.test(s)?0:/extremo/i.test(s)?1:/seudo|pseudo/i.test(s)?2:3;
- if(field==='condition'){const d=conditionRank(a)-conditionRank(b);if(d)return d;}
- if(field==='scenario'){const d=scenarioRank(a)-scenarioRank(b);if(d)return d;}
+ const known=[['diseno','operacion','cierre','abandono'],['normal','extremo','pseudoestatico']];
+ for(const list of known){const i=list.indexOf(canon(a)),j=list.indexOf(canon(b));if(i>=0&&j>=0)return i-j;}
  return collator.compare(a,b);
 }
 function paths(records,fields){
@@ -32,7 +43,7 @@ function paths(records,fields){
   if(!unique.has(key))unique.set(key,{parts,key});
  }
  return [...unique.values()].sort((a,b)=>{
-  for(let i=0;i<fields.length;i++){const d=order(fields[i],a.parts[i],b.parts[i]);if(d)return d;}
+  for(let i=0;i<fields.length;i++){const d=order(a.parts[i],b.parts[i]);if(d)return d;}
   return 0;
  });
 }
@@ -81,6 +92,7 @@ export function buildPivot(records,layout){
 // so corrections of individual FS in Excel update their original group automatically.
 export function pivotWorkbook(model){
  const {rowFields,rowPaths,columnPaths,columnFields,headerBands,rowBands,cells}=model;
+ const col=String.fromCharCode(67+Object.keys(FIELD_LABELS).length-2);
  const left=rowFields.length||1,depth=headerBands.length||1,rows=[],merges=[],styles={};
  const rowLabel=rowFields.length?rowFields.map(f=>FIELD_LABELS[f]):['Total'];
  const style=(r,c,s)=>{styles[r+':'+c]=s;};
@@ -101,7 +113,7 @@ export function pivotWorkbook(model){
    const refs=cell.sourceIndices.map(n=>n+2);
    // Compact consecutive source rows into ranges; use groups of up to 200 arguments.
    const ranges=[];let a=refs[0],b=a;
-   const emit=()=>ranges.push("'Resultados individuales'!H"+a+(a===b?'':':H'+b));
+   const emit=()=>ranges.push("'Resultados individuales'!"+col+a+(a===b?'':':'+col+b));
    for(let k=1;k<refs.length;k++){if(refs[k]===b+1)b=refs[k];else{emit();a=b=refs[k];}}emit();
    const chunks=[];for(let k=0;k<ranges.length;k+=200)chunks.push(ranges.slice(k,k+200).join(','));
    const counts=chunks.map(c=>'COUNT('+c+')'),mins=chunks.map(c=>'IF(COUNT('+c+')=0,1E+99,MIN('+c+'))');

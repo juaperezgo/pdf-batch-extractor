@@ -67,4 +67,4 @@ async function backgroundExport(){
 $('foreground').onclick=async()=>{if(busy||!docs.length){status('Carga al menos un PDF.');return;}releaseDownload();window.addEventListener('beforeunload',guardClose);try{await process(false)}finally{window.removeEventListener('beforeunload',guardClose)}};
 
 // The compiler receives a snapshot of file references and the crop, not the live PDF workers.
-export function getFsSession(){return {files:docs.map(d=>d.file),crop:{...regions[0]},busy};}
+export function getFsSession(){return {files:docs.map(d=>d.file),crop:{...regions[0]},texts:regions.slice(1).map(r=>({...r})),busy};}
